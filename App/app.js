@@ -1,35 +1,50 @@
-import { MongoClient } from "mongodb";
-import dotenv from "dotenv";
+import { connectDB, getDB, closeDB } from "./db.js";
 
-dotenv.config();
-const MONGO_URL = process.env.mongo_url || "mongodb://127.0.0.1";
-const MONGO_PORT = process.env.mongo_port || 27017;
-const MONGO_DB_NAME = process.env.mongo_name || "mydb";
+(async () => {
+  await connectDB();
+  const db = getDB();
+  const exists = await db.listCollections({ name: "products" }).hasNext();
 
-const mongo_url = `${MONGO_URL}:${MONGO_PORT}`;
-const client = new MongoClient(mongo_url);
-let db;
+  // drop if exist
+  if (exists) {
+    await db.collection("products").drop();
+  }
 
-async function connectDB() {
-  await client.connect();
-  db = client.db(MONGO_DB_NAME);
-}
+  // enforce restriction
+  await db.createCollection("products", {
+    validator: {
+      $jsonSchema: {
+        bsonType: "object",
+        required: ["id", "name", "description", "price", "units"],
+        properties: {
+          id: {
+            bsonType: "int",
+            description: "Unique numerical identifier",
+          },
+          name: {
+            bsonType: "string",
+            maxLength: 50,
+            description: "String up to 50 characters long",
+          },
+          description: {
+            bsonType: "string",
+            maxLength: 255,
+            description: "String up to 255 characters long",
+          },
+          price: {
+            bsonType: ["double", "decimal"],
+            description: "Floating point number to 2 decimal places",
+          },
+          units: {
+            bsonType: "int",
+            description: "Integer value of number of items in stock",
+          },
+        },
+      },
+    },
+  });
 
-function getDB() {
-  if (!db) throw new Error("DB not initialized. Call connectDB() first.");
-  return db;
-}
-
-async function health() {
-  const database = getDB();
-  await database.command({ ping: 1 });
-  console.log("Pinged your deployment. You successfully connected to MongoDB!");
-}
-
-async function closeDB() {
-  await client.close();
-  db = null;
-  console.log("Database connection closed");
-}
-
-export { connectDB, getDB, health, closeDB };
+  await db.collection("products").createIndex({ id: 1 }, { unique: true });
+  console.log("Products collection created!");
+  await closeDB();
+})();
